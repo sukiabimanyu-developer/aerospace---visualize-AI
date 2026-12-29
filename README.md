@@ -54,7 +54,8 @@ const V=(x=0,y=0,z=0)=>new THREE.Vector3(x,y,z), $=id=>document.getElementById(i
 
 // ---------- Basic setup ----------
 const renderer=new THREE.WebGLRenderer({antialias:true});
-renderer.setPixelRatio(Math.min(devicePixelRatio,2));
+renderer.setPixelRatio(Math.min(Math.max(devicePixelRatio,1.5),2.5)); // extra-sharp edges
+renderer.shadowMap.enabled=true; renderer.shadowMap.type=THREE.PCFSoftShadowMap;
 renderer.setSize(innerWidth,innerHeight);
 document.body.prepend(renderer.domElement);
 const scene=new THREE.Scene();
@@ -70,7 +71,7 @@ addEventListener('resize',resize);
 const starPos=new Float32Array(4500);
 for(let i=0;i<1500;i++){const p=V().randomDirection().multiplyScalar(150+Math.random()*100);starPos.set([p.x,p.y,p.z],i*3)}
 const starGeo=new THREE.BufferGeometry(); starGeo.setAttribute('position',new THREE.BufferAttribute(starPos,3));
-scene.add(new THREE.Points(starGeo,new THREE.PointsMaterial({size:.5,color:0xffffff})));
+const starField=new THREE.Points(starGeo,new THREE.PointsMaterial({size:.5,color:0xffffff}));scene.add(starField);
 
 // ---------- Helpers ----------
 const mat=(c,o={})=>new THREE.MeshStandardMaterial({color:c,metalness:.35,roughness:.45,...o});
@@ -162,367 +163,84 @@ const SCENES={
    update(dt,t){const l=power*(1+Math.random()*.15);flame.scale.set(1,l+.01,1);flame.position.x=-2.2-.8*l;
     steer(craft,dt,t);wind(dt,6+power*24)}};
  }},
-'Rocket Launch':{cam:[9,3,13],
- desc:'Newton’s third law: hot gas is thrown down, the rocket goes up. Dropping the empty first stage saves mass.',
- build(g){
-  const white=mat(0xe8eefc), red=mat(0xff5a4d), dark=mat(0x2a3146);
-  mesh(cyl(2,2.2,.3),dark,g,0,-3.2);
-  const s1=new THREE.Group(), s2=new THREE.Group(); g.add(s1,s2);
-  mesh(cyl(.55,.55,3),white,s1,0,-1.4);
-  for(let i=0;i<4;i++){const h=new THREE.Group();h.rotation.y=i*Math.PI/2;s1.add(h);fin([[.5,-2],[1.3,-3],[.5,-2.9]],red,h,-.03)}
-  mesh(cyl(.45,.55,.3),dark,s1,0,.25);
-  mesh(cyl(.45,.45,1.5),white,s2,0,1.15);
-  mesh(new THREE.ConeGeometry(.45,1.1,32),red,s2,0,2.45);
-  const fm=new THREE.MeshBasicMaterial({color:0xffa32a,transparent:true,opacity:.85});
-  const flame=p=>{const f=mesh(new THREE.ConeGeometry(.4,1.8,24),fm,p);f.rotation.x=Math.PI;f.visible=false;return f};
-  const f1=flame(s1), f2=flame(s2); f1.position.y=-3.8; f2.position.y=-.5;
-  $('ctrl').className='two';
-  let time=-1,thrust=100,tilt=0;
-  slider('Engine thrust (%)',40,100,100,5,v=>thrust=v);
-  slider('Steering tilt (°)',-20,20,0,1,v=>tilt=v*Math.PI/180);
-  button('Separate stage',()=>{if(time>=0&&time<6)time=6});
-  button('🚀 Launch / reset',()=>{time=time<0?0:-1});
-  const out=readout();
-  return {tags:[['Payload fairing',s2,V(.7,2.6,0)],['Second stage',s2,V(.9,1.2,0)],['First stage',s1,V(1,-1.2,0)]],
-   update(dt){
-    if(time>=0)time=Math.min(time+dt*thrust/100,12);
-    const t=Math.max(time,0), y=.12*Math.min(t,6)**2+Math.max(t-6,0)*1.44, sep=Math.max(t-6,0);
-    const lean=time>0?tilt:0, x=y*Math.sin(lean)*.4;
-    s2.position.set(x,y,0); s2.rotation.z=-lean; s1.position.set(x+sep*.35,y-sep*sep*.3,0); s1.rotation.z=-lean-sep*.12; s1.visible=s1.position.y>-12;
-    f1.visible=time>=0&&t<6; f2.visible=t>6.4&&t<12;
-    f1.scale.y=f2.scale.y=(1+Math.random()*.3)*thrust/100;
-    camera.position.y+=y*.85-controls.target.y; controls.target.y=y*.85;
-    out.textContent=time<0?'On the pad. Press Launch.':'T+'+t.toFixed(1)+' s · '+(t<6?'Stage 1 burning':t<12?'Stage separation, stage 2':'Coasting to orbit')+' (animation, not to scale)';
-   }};
- }},
-'Satellite Orbit':{cam:[0,6,14],
- desc:'A satellite is always falling, but moving sideways fast enough to keep missing Earth. Lower orbits are faster.',
- build(g){
-  const c=document.createElement('canvas');c.width=1024;c.height=512;const x=c.getContext('2d');
-  x.fillStyle='#14479c';x.fillRect(0,0,1024,512);
-  x.fillStyle='#2f8f5b';for(let i=0;i<260;i++){x.beginPath();x.ellipse(Math.random()*1024,100+Math.random()*310,8+Math.random()*35,5+Math.random()*20,Math.random()*3,0,7);x.fill()}
-  x.fillStyle='#fff';x.fillRect(0,0,1024,25);x.fillRect(0,487,1024,25);
-  const tex=new THREE.CanvasTexture(c);tex.colorSpace=THREE.SRGBColorSpace;
-  const earth=mesh(new THREE.SphereGeometry(3,64,48),mat(0xffffff,{map:tex,metalness:0,roughness:.9}),g);
-  const plane=new THREE.Group();plane.rotation.x=.45;g.add(plane);
-  const ring=mesh(new THREE.TorusGeometry(1,.004,6,200),new THREE.MeshBasicMaterial({color:0x66d9ff}),plane);ring.rotation.x=Math.PI/2;
-  const sat=new THREE.Group();plane.add(sat);
-  mesh(new THREE.BoxGeometry(.35,.35,.5),mat(0xd8a93a),sat);
-  [-1,1].forEach(s=>mesh(new THREE.BoxGeometry(.9,.03,.4),mat(0x2b55c9),sat,s*.65));
-  const dish=mesh(new THREE.ConeGeometry(.18,.14,24,1,true),mat(0xeeeeee,{side:THREE.DoubleSide}),sat,0,0,.35);dish.rotation.x=-Math.PI/2;
-  let alt=550,a=0; const out=readout();
-  button('🔍 Look inside the satellite',()=>load('Inside the Satellite'));
-  slider('Altitude (km)',300,8000,550,50,v=>{alt=v;const r=6371+v,vel=Math.sqrt(398600/r),T=2*Math.PI*r/vel/60;
-    out.textContent='Speed '+vel.toFixed(2)+' km/s · Period '+T.toFixed(0)+' min'});
-  let pace=1;
-  slider('Orbit tilt (°)',0,90,26,1,v=>plane.rotation.x=v*Math.PI/180);
-  slider('Time speed (×)',0,5,1,.5,v=>pace=v);
-  return {tags:[['Satellite (solar panels + dish)',sat,V(0,.6,0)]],
-   update(dt){const R=3*(6371+alt)/6371;ring.scale.setScalar(R);
-    a+=dt*pace*.8*Math.pow((6371+550)/(6371+alt),1.5);
-    sat.position.set(Math.cos(a)*R,0,Math.sin(a)*R);sat.lookAt(0,0,0);earth.rotation.y+=dt*pace*.05}};
- }},
-'Wind Tunnel':{cam:[0,0,11],
- desc:'Air over an airfoil (ideal 2D potential flow). Raise the angle of attack to add lift, until the flow separates and the wing stalls.',
- build(g){
-  // Joukowski airfoil: a circle (centre mu, radius R) mapped by z = zeta + 1/zeta
-  const mx=-.1,my=.08,R=Math.hypot(1-mx,my),beta=Math.asin(my/R);
-  const pts=[...Array(120)].map((_,i)=>{const th=i/120*2*Math.PI,a=mx+R*Math.cos(th),b=my+R*Math.sin(th),d=a*a+b*b;return new THREE.Vector2(a+a/d,b-b/d)});
-  const geo=new THREE.ExtrudeGeometry(new THREE.Shape(pts),{depth:1.6,bevelEnabled:false});geo.translate(0,0,-.8);
-  const foil=new THREE.Group();g.add(foil);mesh(geo,mat(0xc9d4f0),foil);
-  const N=700,pos=new Float32Array(N*3),col=new Float32Array(N*3),P=[];
-  function spawn(p,anywhere){
-    const x=anywhere?-6+Math.random()*12:-6, y=(Math.random()-.5)*6;
-    // inverse map: pick the square-root branch that lies outside the circle
-    const re=x*x-y*y-4, im=2*x*y, m=Math.hypot(re,im);
-    const sr=Math.sqrt((m+re)/2), si=Math.sign(im||1)*Math.sqrt((m-re)/2);
-    const a=[(x+sr)/2,(y+si)/2], b=[(x-sr)/2,(y-si)/2];
-    const d=q=>Math.hypot(q[0]-mx,q[1]-my);
-    [p.a,p.b]=d(a)>d(b)?a:b; p.z=(Math.random()-.5)*1.4; return p;
-  }
-  for(let i=0;i<N;i++)P.push(spawn({},true));
-  const pg=new THREE.BufferGeometry();pg.setAttribute('position',new THREE.BufferAttribute(pos,3));pg.setAttribute('color',new THREE.BufferAttribute(col,3));
-  g.add(new THREE.Points(pg,new THREE.PointsMaterial({size:.09,vertexColors:true})));
-  let aoa=5,speed=70,al=0; const out=document.createElement('div');out.className='stat';
-  const show=()=>{const stall=aoa>15;let cl=2*Math.PI*Math.sin(al+beta);if(stall)cl*=Math.max(.45,1-(aoa-15)*.08);
-    const lift=.5*1.225*speed*speed*122*cl/1000;
-    out.textContent='Cl ≈ '+cl.toFixed(2)+' · Lift ≈ '+lift.toFixed(0)+' kN on a 122 m² wing at sea level'+(stall?' · ⚠ STALL':'')};
-  slider('Angle of attack (°)',-5,22,5,1,v=>{aoa=v;al=v*Math.PI/180;show()});
-  slider('Airspeed (m/s)',30,120,70,5,v=>{speed=v;show()});
-  $('ctrl').append(out);
-  return {tags:[['Leading edge',foil,V(-2.3,.1,.8)],['Trailing edge',foil,V(2.1,0,.8)]],
-   update(dt){
-    foil.rotation.z=-al;
-    const c=Math.cos(al),s=Math.sin(al),G=2*R*Math.sin(al+beta); // circulation / 2π
-    const step=dt*speed/40/3;
-    P.forEach((p,i)=>{
-      let x,y,v=1;
-      // work in the airfoil frame: flow arrives at angle al
-      for(let k=0;k<3;k++){
-        const u=p.a-mx,w=p.b-my,r2=u*u+w*w;
-        const i2r=(u*u-w*w)/(r2*r2), i2i=-2*u*w/(r2*r2); // 1/(zeta-mu)^2
-        const er=R*R*(c*i2r-s*i2i), ei=R*R*(c*i2i+s*i2r);
-        const wr=c-er+G*w/r2, wi=-s-ei+G*u/r2;            // dW/dzeta
-        const q=p.a*p.a+p.b*p.b, jr=1-(p.a*p.a-p.b*p.b)/(q*q), ji=2*p.a*p.b/(q*q); // dz/dzeta
-        const j=Math.max(jr*jr+ji*ji,.04);
-        v=Math.hypot(wr,wi)/Math.sqrt(j);
-        p.a+=wr/j*step; p.b-=wi/j*step;
-        const d=Math.hypot(p.a-mx,p.b-my); if(d<R*1.002){p.a=mx+(p.a-mx)*R*1.002/d;p.b=my+(p.b-my)*R*1.002/d}
-      }
-      const q=p.a*p.a+p.b*p.b; x=p.a+p.a/q; y=p.b-p.b/q;
-      // rotate into the tunnel frame so the incoming air is horizontal
-      let X=x*c+y*s, Y=-x*s+y*c;
-      if(aoa>15&&X>-1&&X<5&&Y>-.3&&Y<1.6){const k=(aoa-15)*.04;X+=(Math.random()-.5)*k;Y+=(Math.random()-.5)*k*2}
-      pos.set([X,Y,p.z],i*3);
-      const h=Math.min(Math.max((v-.75)/.6,0),1); col.set([h,.45+.15*h,1-h*.9],i*3); // blue slow, orange fast
-      if(X>6||Math.abs(Y)>4||!isFinite(X+Y))spawn(p,false);
-    });
-    pg.attributes.position.needsUpdate=pg.attributes.color.needsUpdate=true;
-   }};
- }},
-'Avionics & Mechanisms':{cam:[9,6.5,10],
- desc:'Cyan: sensor signals. Orange: commands.',
+'Rocket Launch':{cam:[13,3,20],
+ desc:'Launch pad to Moon landing. Turn on X-ray to see the systems inside.',
  build(g){
   $('ctrl').className='two';
-  const wind=streaks(g,110,12);
-  const ground=new THREE.GridHelper(80,40,0x2f8f5b,0x1c4a3a);ground.position.y=-4;g.add(ground);
-  const craft=new THREE.Group();g.add(craft);
-  const skin=mat(0x9fb4e0,{transparent:true,opacity:.25,depthWrite:false}), solid=mat(0xc9d4f0), dark=mat(0x222a3d);
-  tube(.45,.45,5,skin,craft,0);
-  const nose=mesh(new THREE.SphereGeometry(.45,32,16),skin,craft,2.5);nose.scale.x=1.8;
-  tube(.45,.1,1.6,skin,craft,-3.3);
-  wing(mirror([[1,0],[-1.3,4.2],[-1.9,4.2],[-.8,0]]),.07,skin,craft,-.1);
-  wing(mirror([[-2.9,0],[-3.9,1.6],[-4.3,1.6],[-3.8,0]]),.05,skin,craft,.1);
-  fin([[-2.6,.3],[-3.9,1.9],[-4.4,1.9],[-3.9,.2]],skin,craft,-.03);
+  renderer.toneMapping=THREE.ACESFilmicToneMapping;
+  const rand=(a,b)=>a+Math.random()*(b-a), clamp=(v,a=0,b=1)=>Math.max(a,Math.min(b,v));
+  const ramp=(T,a,b)=>{const k=clamp((T-a)/(b-a));return k*k*(3-2*k)};
+  const lerp=THREE.MathUtils.lerp, group=(p)=>{const o=new THREE.Group();p.add(o);return o};
+  function texture(w,h,draw){const c=document.createElement('canvas');c.width=w;c.height=h;draw(c.getContext('2d'),w,h);
+    const x=new THREE.CanvasTexture(c);x.colorSpace=THREE.SRGBColorSpace;x.anisotropy=renderer.capabilities.getMaxAnisotropy();return x}
+  const cylO=(r1,r2,h,open=false)=>new THREE.CylinderGeometry(r1,r2,h,64,1,open);
+  const boxG=(x,y,z)=>new THREE.BoxGeometry(x,y,z);
+  const basic=(color,o={})=>new THREE.MeshBasicMaterial({color,...o});
 
-  // hinged surface: hinge line a→b, extending "chord" units backwards
-  function surface(a,b,chord){
-    const A=V(...a),B=V(...b),d=B.clone().sub(A),back=V(-chord,0,0);
-    const h=new THREE.Group();h.position.copy(A);craft.add(h);
-    const p=[V(),d,d.clone().add(back),back];
-    const geo=new THREE.BufferGeometry().setFromPoints([p[0],p[1],p[2],p[0],p[2],p[3]]);geo.computeVertexNormals();
-    mesh(geo,mat(0xffa32a,{side:THREE.DoubleSide}),h);
-    const axis=d.clone().normalize(); if(axis.z<0)axis.negate(); // same sign convention left and right
-    return {set:r=>h.quaternion.setFromAxisAngle(axis,r),mid:A.clone().add(B).multiplyScalar(.5)};
-  }
-  const te=z=>-.8-1.1*Math.abs(z)/4.2; // wing trailing-edge x position
-  const [ailR,ailL,flapR,flapL]=[[2.5,4],[-2.5,-4],[.6,2.3],[-.6,-2.3]].map(([z1,z2])=>surface([te(z1),-.14,z1],[te(z2),-.14,z2],.35));
-  const elev=[1,-1].map(s=>surface([-3.82,.08,s*.2],[-4.29,.08,s*1.55],.3));
-  const rud=surface([-3.9,.25,0],[-4.39,1.88,0],.35);
-
-  // landing gear: [x, z]
-  const gear=[[1.9,0],[-.6,.8],[-.6,-.8]].map(([x,z])=>{
-    const h=new THREE.Group();h.position.set(x,-.35,z);craft.add(h);
-    mesh(cyl(.05,.05,.7),solid,h,0,-.35);
-    [-.12,.12].forEach(o=>{const w=mesh(cyl(.17,.17,.1),dark,h,0,-.72,o);w.rotation.x=Math.PI/2});
-    return h;
+  // ----- textures -----
+  const skinTex=texture(2048,1024,(x,w,h)=>{
+    x.fillStyle='#eef0f3';x.fillRect(0,0,w,h);
+    for(let i=0;i<9000;i++){x.fillStyle='rgba(90,100,115,'+Math.random()*.06+')';x.fillRect(Math.random()*w,Math.random()*h,rand(1,4),rand(3,30))}
+    x.strokeStyle='rgba(60,70,85,.45)';x.lineWidth=2;
+    for(let y=64;y<h;y+=128){x.beginPath();x.moveTo(0,y);x.lineTo(w,y);x.stroke();x.fillStyle='rgba(60,70,85,.5)';for(let i=8;i<w;i+=24)x.fillRect(i,y+6,3,3)}
+    x.fillStyle='#15181d';x.fillRect(0,0,w,46);x.fillRect(0,h-90,w,90);
+    x.save();x.fillStyle='#b3231c';x.font='bold 120px sans-serif';for(const u of [.2,.7]){x.save();x.translate(w*u,h*.5);x.rotate(-Math.PI/2);x.textAlign='center';x.fillText('AERO-1',0,40);x.restore()}x.restore();
   });
-
-  // electronics boxes
-  const box=(c,x,y,z=0,s=.2)=>mesh(new THREE.BoxGeometry(s,s*.7,s),mat(c,{emissive:c,emissiveIntensity:.4}),craft,x,y,z);
-  const fc=box(0x3dff9a,.4,0,0,.3), imu=box(0x66d9ff,-.4,0), gps=box(0x66d9ff,.4,.48), stick=box(0x66d9ff,2.3,0), radio=box(0xc58aff,-1.6,0);
-  const radar=mesh(new THREE.ConeGeometry(.25,.15,24,1,true),mat(0xeeeeee,{side:THREE.DoubleSide}),craft,3,0);radar.rotation.z=Math.PI/2;
-  const sat=mesh(new THREE.BoxGeometry(.3,.3,.3),mat(0xd8a93a),craft,1,3.2);
-  [-.45,.45].forEach(o=>mesh(new THREE.BoxGeometry(.5,.03,.25),mat(0x2b55c9),sat,o));
-  const waves=[0,1,2].map(()=>{const w=mesh(new THREE.TorusGeometry(1,.012,6,40,1.4),new THREE.MeshBasicMaterial({color:0x3dff9a,transparent:true}),craft,3.1,0);w.rotation.x=Math.PI/2;return w});
-
-  // signal wires with moving dots
-  const links=[];
-  function link(from,to,color){
-    craft.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints([from,to]),new THREE.LineBasicMaterial({color,transparent:true,opacity:.45})));
-    links.push({from,to,dot:mesh(new THREE.SphereGeometry(.06,8,8),new THREE.MeshBasicMaterial({color}),craft),o:Math.random()});
+  function craters(x,w,h,n){
+    for(let i=0;i<n;i++){const r=Math.pow(Math.random(),3)*w*.035+2,px=Math.random()*w,py=Math.random()*h;
+      const gr=x.createRadialGradient(px-r*.25,py-r*.25,r*.1,px,py,r);
+      gr.addColorStop(0,'rgba(60,60,62,.5)');gr.addColorStop(.75,'rgba(110,110,112,.25)');gr.addColorStop(.88,'rgba(225,225,222,.5)');gr.addColorStop(1,'rgba(150,150,150,0)');
+      x.fillStyle=gr;x.beginPath();x.arc(px,py,r,0,7);x.fill()}
   }
-  [stick,imu,gps,radar].forEach(s=>link(s.position,fc.position,0x66d9ff));
-  link(sat.position,gps.position,0x66d9ff);
-  link(fc.position,radio.position,0xc58aff);
-  [ailR,ailL,flapR,flapL,...elev,rud,...gear.map(x=>({mid:x.position}))].forEach(s=>link(fc.position,s.mid,0xffa32a));
+  const moonTex=texture(2048,1024,(x,w,h)=>{x.fillStyle='#8d8c89';x.fillRect(0,0,w,h);
+    for(let i=0;i<40;i++){x.fillStyle='rgba(55,57,62,.16)';x.beginPath();x.ellipse(Math.random()*w,Math.random()*h,rand(30,190),rand(20,110),rand(0,3),0,7);x.fill()}
+    craters(x,w,h,1400);
+    for(let i=0;i<30000;i++){x.fillStyle=Math.random()<.5?'rgba(255,255,255,.07)':'rgba(0,0,0,.09)';x.fillRect(Math.random()*w,Math.random()*h,2,2)}});
+  const earthTex=texture(2048,1024,(x,w,h)=>{const sea=x.createLinearGradient(0,0,0,h);sea.addColorStop(0,'#1b4a86');sea.addColorStop(.5,'#0e3f8f');sea.addColorStop(1,'#1b4a86');x.fillStyle=sea;x.fillRect(0,0,w,h);
+    const blob=(px,py,r,color,n)=>{x.fillStyle=color;for(let i=0;i<n;i++){x.beginPath();x.arc(px+rand(-r,r),py+rand(-r,r)*.6,rand(r*.05,r*.3),0,7);x.fill()}};
+    for(let i=0;i<14;i++){const px=rand(0,w),py=rand(h*.18,h*.82),r=rand(60,170);blob(px,py,r,'#3f6b34',130);blob(px,py,r*.6,'#8a7a48',40)}
+    for(let i=0;i<160;i++)blob(rand(0,w),rand(0,h),rand(20,90),'rgba(255,255,255,.09)',30);
+    x.fillStyle='#eef4fa';x.fillRect(0,0,w,45);x.fillRect(0,h-45,w,45)});
+  const puff=texture(128,128,(x)=>{const gr=x.createRadialGradient(64,64,4,64,64,62);gr.addColorStop(0,'rgba(255,255,255,.95)');gr.addColorStop(.5,'rgba(235,235,235,.45)');gr.addColorStop(1,'rgba(220,220,220,0)');x.fillStyle=gr;x.fillRect(0,0,128,128)});
+  const concrete=texture(1024,1024,(x,w,h)=>{x.fillStyle='#77756f';x.fillRect(0,0,w,h);for(let i=0;i<40000;i++){x.fillStyle=Math.random()<.5?'rgba(255,255,255,.08)':'rgba(0,0,0,.12)';x.fillRect(Math.random()*w,Math.random()*h,3,3)}
+    x.strokeStyle='rgba(30,30,30,.35)';x.lineWidth=3;for(let i=0;i<=w;i+=128){x.beginPath();x.moveTo(i,0);x.lineTo(i,h);x.moveTo(0,i);x.lineTo(w,i);x.stroke()}});
 
-  let roll=0,pitch=0,yaw=0,flap=0,down=false,auto=false,bank=0,rate=0,aR=0,eR=0,rR=0,fR=0,gR=1;
-  const out=readout();
-  slider('Stick: roll (°)',-25,25,0,1,v=>roll=v);
-  slider('Stick: pitch (°)',-25,25,0,1,v=>pitch=v);
-  slider('Pedals: yaw (°)',-25,25,0,1,v=>yaw=v);
-  slider('Flaps (°)',0,40,0,5,v=>flap=v);
-  const gb=button('Gear: up',()=>{down=!down;gb.textContent='Gear: '+(down?'down':'up')});
-  const ab=button('Autopilot: off',()=>{auto=!auto;ab.textContent='Autopilot: '+(auto?'on':'off');ab.classList.toggle('on',auto)});
-  button('💨 Gust',()=>rate+=1.2);
-  const rad=Math.PI/180, ease=(a,b,dt)=>a+(b-a)*Math.min(dt*4,1); // actuator lag
-  return {tags:[['Flight computer',fc,V(0,.8,0)],['IMU: gyro + accelerometer',imu,V(-.3,-.7,0)],['GPS antenna',gps,V(0,.5,0)],['Weather radar',radar,V(.3,.6,0)],['Radio: telemetry',radio,V(0,.6,0)],['GPS satellite',sat,V(0,.5,0)],['Aileron: roll',craft,V(-2.2,0,3.4)],['Elevator: pitch',craft,V(-4.5,0,1.2)],['Rudder: yaw',craft,V(-4.6,1.5,0)]],
-   update(dt,t){
-    wind(dt,14);ground.position.x=-(t*9%2);craft.position.y=Math.sin(t*1.3)*.12;
-    // autopilot: PD controller holds wings level using the IMU
-    const cmd=auto?Math.max(-25,Math.min(25,-60*bank-30*rate)):roll;
-    aR=ease(aR,cmd,dt);eR=ease(eR,pitch,dt);rR=ease(rR,yaw,dt);fR=ease(fR,flap,dt);gR=ease(gR,down?0:1,dt);
-    rate+=(aR*.12-rate*1.5)*dt;bank+=rate*dt;
-    bank=Math.max(-.8,Math.min(.8,bank));
-    craft.rotation.set(bank,-rR*rad*.4,eR*rad*.4); // roll, yaw, pitch
-    // hinge angles: on wings and tailplane, positive = trailing edge DOWN
-    ailR.set(-aR*rad);ailL.set(aR*rad);
-    flapR.set(fR*rad);flapL.set(fR*rad);
-    elev.forEach(e=>e.set(-eR*rad));
-    rud.set(rR*rad);
-    gear[0].rotation.z=gR*1.6; gear[1].rotation.x=gR*1.55; gear[2].rotation.x=-gR*1.55;
-    links.forEach(l=>l.dot.position.lerpVectors(l.from,l.to,(t*.7+l.o)%1));
-    waves.forEach((w,i)=>{const k=(t*.6+i/3)%1;w.scale.setScalar(.3+k*2.2);w.rotation.z=-.7;w.material.opacity=1-k});
-    radar.rotation.y=Math.sin(t*3)*.6;
-    out.textContent='IMU bank '+(bank/rad).toFixed(1)+'° · Aileron command '+cmd.toFixed(0)+'° · As RC servo signal: '+Math.round(1500+cmd*20)+' µs PWM';
-   }};
- }},
-'Inside the Satellite':{cam:[9,3,7.5], hidden:true,
- desc:'Power, control and communication at work.',
- build(g){
-  $('ctrl').className='two';
-  const body=new THREE.Group();g.add(body);
-  mesh(new THREE.BoxGeometry(2,2,2),mat(0xd8a93a,{transparent:true,opacity:.18,depthWrite:false}),body);
-  body.add(new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(2,2,2)),new THREE.LineBasicMaterial({color:0xd8a93a})));
-  const box=(c,w,h,d,x,y,z)=>mesh(new THREE.BoxGeometry(w,h,d),mat(c,{emissive:c,emissiveIntensity:.3}),body,x,y,z);
-  const obc=box(0x3dff9a,.55,.2,.55,0,.15,0), batt=box(0xff5a4d,.6,.4,.4,-.55,-.55,0), eps=box(0xffa32a,.4,.25,.4,.55,-.5,0),
-        radio=box(0xc58aff,.45,.25,.45,0,-.5,.5), star=box(0x66d9ff,.25,.25,.4,.6,.65,.85);
-  // reaction wheel
-  const wheel=new THREE.Group();wheel.position.set(0,.7,0);body.add(wheel);
-  const rim=mesh(new THREE.TorusGeometry(.32,.07,10,32),mat(0xc9d4f0),wheel);rim.rotation.x=Math.PI/2;
-  mesh(new THREE.BoxGeometry(.62,.04,.06),mat(0xc9d4f0),wheel);mesh(new THREE.BoxGeometry(.06,.04,.62),mat(0xc9d4f0),wheel);
-  // solar panels, turning on their shaft to follow the Sun
-  const panels=[-1,1].map(s=>{const p=new THREE.Group();p.position.x=s*2.4;body.add(p);
-    for(let i=0;i<3;i++)mesh(new THREE.BoxGeometry(.7,1.3,.05),mat(0x2b55c9),p,(i-1)*.75,0,0);
-    mesh(new THREE.BoxGeometry(.5,.06,.06),mat(0xaaaaaa),body,s*1.2,0,0);return p});
-  const dish=mesh(new THREE.ConeGeometry(.6,.35,32,1,true),mat(0xeeeeee,{side:THREE.DoubleSide}),body,0,-1.3,0);
-  const nozzle=mesh(cyl(.1,.2,.3),mat(0x555f77),body,0,0,-1.15);nozzle.rotation.x=Math.PI/2;
-  const flame=mesh(new THREE.ConeGeometry(.17,.9,20),new THREE.MeshBasicMaterial({color:0x8fd4ff,transparent:true,opacity:.8}),body,0,0,-1.75);flame.rotation.x=-Math.PI/2;
-  // Sun and ground station
-  const sun=mesh(new THREE.SphereGeometry(.45,24,16),new THREE.MeshBasicMaterial({color:0xffdd55}),g,3.5,2,4);
-  const station=V(0,-3.8,0);
-  mesh(cyl(1.6,1.6,.15),mat(0x2f8f5b),g,0,-4,0);
-  const gs=mesh(new THREE.ConeGeometry(.5,.3,24,1,true),mat(0xffffff,{side:THREE.DoubleSide}),g,0,-3.7,0);gs.rotation.x=Math.PI;
+  // ----- lights -----
+  const key=new THREE.DirectionalLight(0xfff2dd,1.6);key.position.set(14,16,12);key.castShadow=true;
+  key.shadow.mapSize.set(2048,2048);Object.assign(key.shadow.camera,{left:-18,right:18,top:18,bottom:-18});key.shadow.bias=-.0005;g.add(key);
+  const fire=new THREE.PointLight(0xff9a3c,0,40,1.5);g.add(fire);
+  const shade=o=>o.traverse(m=>{if(m.isMesh&&!m.material.transparent){m.castShadow=m.receiveShadow=true}});
 
-  // signal and power paths with moving dots
-  const links=[];
-  function link(a,b,color,on){
-    const line=new THREE.Line(new THREE.BufferGeometry().setFromPoints([a,b]),new THREE.LineBasicMaterial({color,transparent:true,opacity:.5}));
-    body.add(line);
-    links.push({a,b,on,dot:mesh(new THREE.SphereGeometry(.07,10,8),new THREE.MeshBasicMaterial({color}),body)});
-  }
-  let eclipse=false,auto=true,clock=0,charge=70,wheelSpeed=0,burn=0,cmd=-1;
-  panels.forEach(p=>link(p.position,eps.position,0xffa32a,()=>!eclipse));
-  link(eps.position,batt.position,0xffa32a,()=>!eclipse);
-  link(batt.position,eps.position,0xff5a4d,()=>eclipse);
-  link(eps.position,obc.position,0xffdd55,()=>charge>0);
-  link(star.position,obc.position,0x66d9ff,()=>charge>0);
-  link(obc.position,wheel.position,0x3dff9a,()=>charge>0);
-  link(dish.position,radio.position,0xc58aff,()=>cmd>=0&&cmd<1.5);
-  link(radio.position,obc.position,0xc58aff,()=>cmd>=1.5&&cmd<3);
-  link(obc.position,radio.position,0x66d9ff,()=>cmd>=3&&cmd<4.5);
-  const waves=[0,1,2].map(()=>{const w=mesh(new THREE.TorusGeometry(.5,.025,8,40),new THREE.MeshBasicMaterial({color:0xc58aff}),g);w.rotation.x=Math.PI/2;return w});
+  // ----- launch pad -----
+  const pad=group(g), steel=mat(0xb8422f,{metalness:.6}), grey=mat(0x777c85,{metalness:.7});
+  mesh(cylO(45,45,.4),mat(0xffffff,{map:concrete,metalness:0,roughness:1}),pad,0,-7);
+  mesh(cylO(3.6,4.6,.9),mat(0x9a978f),pad,0,-6.4);
+  mesh(cylO(1.5,1.5,.04),mat(0x1b1b1b),pad,0,-5.93);
+  const tower=group(pad);tower.position.x=-3.2;
+  for(const x of [-.6,.6])for(const z of [-.6,.6])mesh(boxG(.14,13.5,.14),steel,tower,x,.3,z);
+  for(let y=-5.5;y<7;y+=1.1){for(const z of [-.6,.6]){mesh(boxG(1.2,.08,.08),steel,tower,0,y,z);const d=mesh(boxG(1.62,.06,.06),steel,tower,0,y+.55,z);d.rotation.z=.74}
+    for(const x of [-.6,.6])mesh(boxG(.08,.08,1.2),steel,tower,x,y,0)}
+  mesh(cylO(.03,.06,2.5),grey,tower,0,8.3);
+  const beacon=mesh(new THREE.SphereGeometry(.13,16,12),basic(0xff2222),tower,0,9.6);
+  const arms=[-2.6,.8,3.8].map(y=>{const a=group(tower);a.position.set(.6,y,.6);mesh(boxG(2,.14,.14),grey,a,1,0,0);mesh(boxG(.25,.3,.5),grey,a,1.95,0,-.25);return a});
+  const clamps=[0,1,2,3].map(i=>{const h=group(pad);h.rotation.y=i*Math.PI/2+Math.PI/4;const c=group(h);c.position.set(1.15,-5.9,0);mesh(boxG(.25,.9,.35),grey,c,0,.45,0);mesh(boxG(.45,.18,.3),grey,c,-.2,.9,0);return c});
+  for(const [x,z] of [[8,-6],[-9,-7],[9,8]]){mesh(cylO(.08,.14,10),grey,pad,x,-2,z);mesh(boxG(.9,.35,.2),basic(0xfff6c8),pad,x,3,z)}
+  for(const z of [-9,-11.5]){mesh(new THREE.SphereGeometry(1.1,32,24),mat(0xe8e8e8),pad,-6,-5.4,z)}
+  shade(pad);
 
-  const out=readout();
-  slider('Wheel speed',-10,10,0,1,v=>wheelSpeed=v);
-  button('Send command',()=>cmd=0);
-  button('Fire thruster',()=>burn=2);
-  button('Sun / eclipse',()=>{auto=false;eclipse=!eclipse});
-  button('← Back to orbit',()=>load('Satellite Orbit'));
-  return {tags:[['Solar panel: makes power',panels[1],V(.5,-1.1,0)],['Power controller',eps,V(1.2,-.2,-.8)],['Battery',batt,V(-1.4,-.1,.8)],['Onboard computer',obc,V(-1.7,.5,1)],['Reaction wheel: turns satellite',wheel,V(0,.7,0)],['Star tracker: senses direction',star,V(1,.3,.6)],['Radio + dish',dish,V(1,-.1,0)],['Thruster: changes orbit',nozzle,V(0,0,0)],['Ground station',gs,V(.9,0,0)],['Sun',sun,V(0,.8,0)]],
-   update(dt,t){
-    if(auto){clock+=dt;eclipse=clock%18>12}
-    charge=Math.max(0,Math.min(100,charge+(eclipse?-4:6)*dt));
-    sun.visible=!eclipse;
-    wheel.rotation.y+=wheelSpeed*dt; body.rotation.y-=wheelSpeed*dt*.05; // equal and opposite momentum
-    panels.forEach(p=>p.rotation.x=-.65+Math.sin(t*.3)*.1);
-    burn=Math.max(0,burn-dt);flame.visible=burn>0;flame.scale.y=1+Math.random()*.3;
-    if(cmd>=0){cmd+=dt;if(cmd>6)cmd=-1}
-    links.forEach(l=>{l.dot.visible=l.on();l.dot.position.lerpVectors(l.a,l.b,(t*.9)%1)});
-    const up=cmd>=0&&cmd<1.5, down=cmd>=4.5;
-    waves.forEach((w,i)=>{const k=(t*.8+i/3)%1;w.visible=up||down;w.position.set(0,up?station.y+k*2.3:-1.5-k*2.3,0)});
-    const step=cmd<0?(eclipse?'Eclipse: battery powers everything':'Sunlight: panels power it and charge the battery')
-      :up?'1. Uplink: ground sends a command':cmd<3?'2. Radio passes it to the computer':cmd<4.5?'3. Computer replies with health data':'4. Downlink to the ground station';
-    out.textContent='Battery '+charge.toFixed(0)+'% · '+step;
-   }};
- }},
-'Drone':{cam:[6,4.5,6],
- desc:'Changing four motor speeds controls everything. Red arm = front.',
- build(g){
-  $('ctrl').className='two';
-  const ground=new THREE.GridHelper(20,20,0x2f8f5b,0x1c4a3a);ground.position.y=-2.5;g.add(ground);
-  const craft=new THREE.Group();g.add(craft);
-  const dark=mat(0x30384c), grey=mat(0x9aa6c0), red=mat(0xff5a4d);
-  const box=(c,w,h,d,x,y,z)=>mesh(new THREE.BoxGeometry(w,h,d),mat(c,{emissive:c,emissiveIntensity:.3}),craft,x,y,z);
-  mesh(new THREE.BoxGeometry(1.1,.12,.8),dark,craft);
-  const fc=box(0x3dff9a,.4,.14,.4,0,.13,0), batt=box(0xffa32a,.7,.22,.45,0,-.19,0), rx=box(0xc58aff,.22,.1,.22,-.42,.11,0);
-  // X layout: front is +x, right is +z. Diagonal pairs spin the same way.
-  const motors=[['Front right',1,1,1],['Front left',1,-1,-1],['Back left',-1,-1,1],['Back right',-1,1,-1]].map(([name,fx,sz,ccw])=>{
-    const x=fx*1.3,z=sz*1.3;
-    const arm=mesh(new THREE.BoxGeometry(1.85,.08,.14),fx>0?red:grey,craft,x/2,0,z/2);arm.rotation.y=-Math.atan2(z,x);
-    mesh(cyl(.14,.14,.28),dark,craft,x,.14,z);
-    const prop=new THREE.Group();prop.position.set(x,.32,z);craft.add(prop);
-    mesh(new THREE.BoxGeometry(1.3,.02,.11),grey,prop);
-    const disc=mesh(cyl(.66,.66,.01),new THREE.MeshBasicMaterial({color:ccw>0?0x66d9ff:0xffa32a,transparent:true,opacity:.2,depthWrite:false}),craft,x,.31,z);
-    return {name,fx,sz,ccw,prop,disc,speed:50};
-  });
-  let thr=50,roll=0,pitch=0,yaw=0,bank=0,nose=0,head=0,h=0,vh=0;
-  const out=readout();
-  slider('Throttle (%)',0,80,50,1,v=>thr=v);slider('Roll',-15,15,0,1,v=>roll=v);slider('Pitch',-15,15,0,1,v=>pitch=v);slider('Yaw',-15,15,0,1,v=>yaw=v);
-  button('Hover',()=>{h=vh=0;[...$('ctrl').querySelectorAll('input')].forEach((i,n)=>{i.value=n?0:50;i.oninput()})});
-  return {tags:[['Flight controller + IMU',fc,V(0,.6,0)],['Battery',batt,V(0,-.5,0)],['Radio receiver',rx,V(-.5,.4,0)],['Motor + propeller',craft,V(1.3,.6,-1.3)]],
-   update(dt,t){
-    // motor mixing: each motor = throttle ± roll ± pitch ± yaw
-    motors.forEach(m=>{
-      m.speed=thr<5?0:Math.max(0,Math.min(100,thr-m.sz*roll+m.fx*pitch+m.ccw*yaw));
-      m.prop.rotation.y+=m.ccw*m.speed*dt*.6; m.disc.material.opacity=m.speed/250;
-    });
-    const k=Math.min(dt*3,1), flying=h>-2.1;
-    bank+=((flying?roll*.025:0)-bank)*k; nose+=((flying?pitch*.025:0)-nose)*k;
-    if(flying)head-=yaw*dt*.12;
-    vh+=((thr-50)*.08-vh*1.5)*dt; h=Math.max(-2.1,Math.min(2,h+vh*dt)); if(h<=-2.1&&vh<0)vh=0;
-    craft.position.y=h; craft.rotation.set(bank,head,nose,'YZX');
-    const [fr,fl,bl,br]=motors.map(m=>m.speed.toFixed(0));
-    out.textContent='Motor %  FL '+fl+' · FR '+fr+' · BL '+bl+' · BR '+br;
-   }};
- }}
-};
-
-// ---------- App ----------
-let current,group,tags=[],paused=false,showTags=innerWidth>innerHeight,wire=false,t=0;
-function load(name){
-  if(group){scene.remove(group);group.traverse(o=>{o.geometry?.dispose();o.material?.map?.dispose();o.material?.dispose()})}
-  tags.forEach(x=>x.el.remove());
-  const s=SCENES[name];
-  $('title').textContent=name;$('desc').textContent=s.desc;$('ctrl').replaceChildren();$('ctrl').className='';
-  group=new THREE.Group();scene.add(group);
-  camera.position.set(...s.cam);
-  if(innerWidth<innerHeight)camera.position.multiplyScalar(1.7); // phones
-  controls.target.set(0,0,0);
-  current=s.build(group);
-  tags=current.tags.map(([text,obj,off])=>{const el=document.createElement('div');el.className='tag';el.textContent=text;document.body.append(el);return {el,obj,off}});
-  setWire();
-  [...$('nav').children].forEach(b=>b.classList.toggle('on',b.textContent===(SCENES[name].hidden?'Satellite Orbit':name)));
-  current.update(0,t);
-}
-function setWire(){group.traverse(o=>{if(o.isMesh)o.material.wireframe=wire})}
-Object.keys(SCENES).filter(n=>!SCENES[n].hidden).forEach(n=>{const b=document.createElement('button');b.textContent=n;b.onclick=()=>load(n);$('nav').append(b)});
-$('hide').onclick=e=>{e.target.textContent=$('panel').classList.toggle('min')?'Show':'Hide'};
-let spin=true;
-$('spin').onclick=e=>{spin=!spin;e.target.classList.toggle('on',spin)};
-$('pause').onclick=e=>{paused=!paused;e.target.textContent=paused?'Play':'Pause'};
-$('labels').onclick=e=>{showTags=!showTags;e.target.classList.toggle('on',showTags)};
-$('wire').onclick=e=>{wire=!wire;e.target.classList.toggle('on',wire);setWire()};
-$('labels').classList.toggle('on',showTags);
-load('Airliner');
-
-const clock=new THREE.Clock(), v=V();
-renderer.setAnimationLoop(()=>{
-  const dt=Math.min(clock.getDelta(),.05);
-  if(!paused){t+=dt;current.update(dt,t)}
-  controls.autoRotate=spin&&!paused;
-  controls.update(dt);
-  const b=$('panel').getBoundingClientRect(), W=innerWidth, H=innerHeight; // keep the model clear of the panel
-  if(W<H) camera.setViewOffset(W,H,0,Math.max(b.height/2-50,0),W,H);
-  else camera.setViewOffset(W,H,-b.width/2,0,W,H);
-  renderer.render(scene,camera);
-  tags.forEach(({el,obj,off})=>{
-    obj.localToWorld(v.copy(off)).project(camera);
-    el.hidden=!showTags||v.z>1;
-    el.style.left=(v.x+1)/2*innerWidth+'px';el.style.top=(1-v.y)/2*innerHeight+'px';
-  });
-});
-</script>
-</body>
-</html>
+  // ----- rocket -----
+  const rk=group(g), s1=group(rk), s2=group(rk), fair=[group(rk),group(rk)];
+  const skins=[];
+  const skin=()=>{const m=mat(0xffffff,{map:skinTex,metalness:.3,roughness:.35});skins.push(m);return m};
+  mesh(cylO(.7,.7,5.5,true),skin(),s1,0,-2.25);
+  mesh(cylO(.7,.7,.55,true),mat(0x1a1d23),s1,0,.77);
+  for(let i=0;i<4;i++){const h=group(s1);h.rotation.y=i*Math.PI/2;fin([[.66,-3.6],[1.55,-5],[.66,-4.9]],mat(0x2b2f38),h,-.03)}
+  mesh(cylO(.7,.7,2.6,true),skin(),s2,0,2.35);
+  fair.forEach((f,i)=>{const start=i*Math.PI;
+    const m=skin();m.side=THREE.DoubleSide;
+    mesh(new THREE.CylinderGeometry(.75,.75,1.5,48,1,true,start,Math.PI),m,f,0,4.4);
+    const m2=mat(0xf1f3f6,{side:THREE.DoubleSide,metalness:.3,roughness:.35});skins.push(m2);
+    mesh(new THREE.LatheGeometry([[.75,0],[.71,.35],[.58,.7],[.36,1],[.12,1.18],[0,1.22]].map(p=>new THREE.Vector2(...p)),48,start,Math.PI),m2,f,0,5.15)});
+  const bell=(p,y,r)=>{const b=group(p);b.position.y=y;
+    mesh(new THREE.LatheGeometry([[r*.45,0],[r*.55,-r*.5],[r*.8,-r*1.2],[r,-r*1.9]].map(q=>new THREE.Vector2(...q)),48),mat(0x50545c,{metalness:.9,roughness:.3,side:THREE.DoubleSide}),b);return b};
+  const e1=[[0,0],[.38,0],[-.38,0],[0,.38],[
